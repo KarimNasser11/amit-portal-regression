@@ -1,0 +1,68 @@
+# Runs the two projects this build machine cannot launch: WebKit and the iPhone 13 (mobile-safari) profile.
+# The suite and the portal are plain Node/Playwright, so a GitHub-hosted Ubuntu runner has the system
+# libraries that a root-less machine does not.
+name: Browser matrix (WebKit and mobile-safari)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  webkit-and-mobile-safari:
+    name: webkit + mobile-safari
+    runs-on: ubuntu-latest
+    timeout-minutes: 25 # browser download plus two runs of the suite; measured locally at about 1 min per project
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install the suite
+        run: npm ci
+
+      - name: Install WebKit and its system libraries
+        # --with-deps is the part that is impossible on the machine the suite was written on.
+        run: npx playwright install --with-deps webkit
+
+      - name: Fetch the practice portal and start it on port 3100
+        run: |
+          curl -fsSL -o apps.zip https://downloads.practice.amit-learning.com/amit-practice-apps.zip
+          unzip -q apps.zip -d practice
+          cd practice/amit-practice-apps/apps/gov-portal
+          npm ci --no-audit --no-fund
+          nohup node src/server.js > "$GITHUB_WORKSPACE/portal.log" 2>&1 &
+          for attempt in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:3100/ > /dev/null; then
+              echo "portal is up after ${attempt} attempt(s)"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "portal did not answer on http://127.0.0.1:3100/ within 40 s"
+          cat "$GITHUB_WORKSPACE/portal.log"
+          exit 1
+
+      - name: Write the WebKit and mobile-safari baselines
+        run: npx playwright test --project=webkit --project=mobile-safari --workers=1 --update-snapshots
+
+      - name: Run them again against the baselines that were just written
+        run: npx playwright test --project=webkit --project=mobile-safari --workers=1
+
+      - name: Upload the baselines, the reports and the portal log
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-mobile-safari-evidence
+          path: |
+            tests/visual.spec.ts-snapshots/
+            playwright-report/
+            test-results/
+            portal.log
+          retention-days: 14

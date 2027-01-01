@@ -1,0 +1,13 @@
+{
+  "name": "amit-portal-regression",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "CivicPortal regression and accessibility suite for the AMIT government-services portal demo",
+  "scripts": { "test": "playwright test" },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.0",
+    "@faker-js/faker": "^9.3.0",
+    "@playwright/test": "^1.66.1"
+  }
+}
